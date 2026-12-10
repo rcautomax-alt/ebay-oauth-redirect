@@ -240,8 +240,8 @@ export function drawPlan(c, g, state, analysis, opts = {}) {
   text(c, 'ROOM →', F.x1 + t + 18, adj.from + 11, 3.8, 'center', 'bold');
   text(c, `${fmt(adj.to - adj.from)} opening`, F.x1 + t + 18, adj.from + 18, 3.3, 'center');
   text(c, `starts ${fmt(adj.from)}`, F.x1 + t + 18, adj.from + 23, 3.3, 'center');
-  text(c, '(barn door', F.x1 + t + 18, adj.to + 14, 3.1, 'center');
-  text(c, 'is in that room)', F.x1 + t + 18, adj.to + 18, 3.1, 'center');
+  text(c, '(barn door is', F.x1 + t + 18, adj.from - 9, 3.1, 'center');
+  text(c, 'in that room)', F.x1 + t + 18, adj.from - 5, 3.1, 'center');
 
   // Bathroom barn door (on the entry side of the X=80 wall)
   const bath = g.openings.find((o) => o.id === 'bath');
@@ -292,7 +292,16 @@ export function drawPlan(c, g, state, analysis, opts = {}) {
   const v = analysis?.validation;
   const colliding = new Set((v?.collisions || []).flat().concat(v?.outOfBounds || []));
   const order = [...state.items].sort((a, b) => (a.type === 'tv') - (b.type === 'tv'));
-  for (const it of order) drawItem(c, it, { px, selected: state.selected === it.id, bad: colliding.has(it.id) });
+  for (const it of order) drawItem(c, it, { px, selected: state.selected === it.id, bad: colliding.has(it.id), g });
+
+  // TV sight line from the viewer's spot in bed
+  const tvm = analysis?.metrics?.tv, tvItem = state.items.find((i) => i.type === 'tv');
+  if (opts.showClearances !== false && tvm && tvItem) {
+    const [vx, vy] = tvm.viewer;
+    c.strokeStyle = 'rgba(77,163,255,0.8)'; c.lineWidth = Math.max(px * 1.5, 0.5); c.setLineDash([3, 2]);
+    c.beginPath(); c.moveTo(vx, vy); c.lineTo(tvItem.cx, tvItem.cy); c.stroke(); c.setLineDash([]);
+    c.fillStyle = '#4da3ff'; c.beginPath(); c.arc(vx, vy, 2, 0, Math.PI * 2); c.fill();
+  }
 
   // Dimension lines for selected item (or the bed)
   if (opts.showClearances !== false) {
@@ -310,7 +319,35 @@ export function drawPlan(c, g, state, analysis, opts = {}) {
   dimLine(c, 80, F.y1 + t + 14, F.x1, F.y1 + t + 14, '52″', px);
 }
 
-function drawItem(c, it, { px, selected, bad }) {
+function drawTV(c, it, { px, selected, bad, g }) {
+  const f = footprint(it);
+  const [fx, fy] = facing(it.rot);
+  // screen bar, drawn a little thicker than its 3" depth so it reads at any zoom
+  const grow = Math.max(0, 4 - (fx ? f.x1 - f.x0 : f.y1 - f.y0));
+  const r = { ...f };
+  if (fx > 0) r.x1 += grow; else if (fx < 0) r.x0 -= grow; else if (fy > 0) r.y1 += grow; else r.y0 -= grow;
+  c.fillStyle = bad ? '#d93a3a' : '#16202b';
+  c.fillRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+  c.strokeStyle = selected ? '#2b7de9' : '#4da3ff'; c.lineWidth = Math.max(px * (selected ? 3 : 2), 0.7);
+  c.strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+  // callout outside the wall it hangs on
+  const t = g.settings.wallThickness;
+  const diag = Math.round(Math.hypot(it.dims.w, it.dims.h));
+  const lines = [`TV ${diag}″`, `${it.dims.w}″ wide`, `bottom ${it.dims.elevation}″ up`];
+  const cx = (f.x0 + f.x1) / 2, cy = (f.y0 + f.y1) / 2;
+  let lx, ly, align;
+  if (fx < 0) { lx = g.rooms.footprint.x1 + t + 4; ly = cy + 6; align = 'left'; }        // on right wall
+  else if (fx > 0) { lx = g.rooms.footprint.x0 - t - 4; ly = cy + 6; align = 'right'; } // on left wall
+  else { lx = cx; ly = fy > 0 ? g.rooms.footprint.y0 - t - 12 : f.y1 + 10; align = 'center'; }
+  c.strokeStyle = '#4da3ff'; c.lineWidth = Math.max(px, 0.4); c.setLineDash([1.5, 1]);
+  c.beginPath(); c.moveTo(cx, cy); c.lineTo(lx, ly - 4); c.stroke(); c.setLineDash([]);
+  c.fillStyle = '#1d5fa8';
+  lines.forEach((ln, i) => text(c, ln, lx, ly + i * 4.6, i ? 3.3 : 4.2, align, i ? '500' : '800'));
+}
+
+function drawItem(c, it, opts) {
+  if (it.type === 'tv') return drawTV(c, it, opts);
+  const { px, selected, bad } = opts;
   const parts = worldParts(it);
   const isWood = ['bed', 'chest', 'dresser', 'nightstand', 'cabinet'].includes(it.type);
   for (const p of parts) {
