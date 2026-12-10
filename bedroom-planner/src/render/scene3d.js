@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/RoomEnvironment.js';
 import { buildItemMesh, materials, box } from './models.js';
 import { footprint, isWallMounted } from '../furniture.js';
 import { widthClass } from '../clearance.js';
@@ -68,7 +69,8 @@ export class Scene3D {
   }
 
   lights() {
-    this.scene.add(new THREE.HemisphereLight(0xfffaf0, 0xb8a990, 1.4));
+    this.hemi = new THREE.HemisphereLight(0xfffaf0, 0xb8a990, 1.4);
+    this.scene.add(this.hemi);
     const sun = this.sun = new THREE.DirectionalLight(0xfff3df, 1.6);
     sun.position.set(30, 320, -160);
     sun.target.position.set(66, 0, 120);
@@ -172,7 +174,106 @@ export class Scene3D {
       lamp.position.set(x, H - 1, y); this.fans.add(lamp);
     }
     this.structure.add(this.fans);
+    this.buildBaseboards(g);
     this.applyWallMode();
+  }
+
+  /** White baseboards along room-facing wall faces (skipping door openings). */
+  buildBaseboards(g) {
+    const M = materials(), H = 4, T = 0.6, t = g.settings.wallThickness;
+    const adj = g.openings.find((o) => o.id === 'adjoining'), bath = g.openings.find((o) => o.id === 'bath'), ext = g.openings.find((o) => o.id === 'exterior');
+    const nb = g.netBathroom;
+    // [wall group, axis, fixed coord, from, to, side(+1 = board on + side of line)]
+    const runs = [
+      ['left', 'y', 0, 0, 192, 1], ['top', 'x', 0, 0, 132, 1], ['right', 'y', 132, 0, adj.from, -1], ['right', 'y', 132, adj.to, 264, -1],
+      ['bathBedroom', 'x', 192, 0, 80, -1], ['bathEntry', 'y', 80, 192 + t, bath.from, 1], ['bathEntry', 'y', 80, bath.to, 264, 1],
+      ['bottom', 'x', 264, 80, ext.from, -1], ['bottom', 'x', 264, ext.to, 132, -1],
+      // bathroom interior
+      ['left', 'y', 0, nb.y0, nb.y1, 1], ['bathBedroom', 'x', nb.y0, nb.x0, nb.x1, 1], ['bathEntry', 'y', nb.x1, nb.y0, bath.from, -1],
+      ['bathEntry', 'y', nb.x1, bath.to, nb.y1, -1], ['bottom', 'x', 264, nb.x0, nb.x1, -1],
+    ];
+    for (const [w, axis, pos, a, b, side] of runs) {
+      if (b - a < 0.5) continue;
+      const m = axis === 'x'
+        ? box(b - a, H, T, M.trim, (a + b) / 2, H / 2, pos + side * T / 2)
+        : box(T, H, b - a, M.trim, pos + side * T / 2, H / 2, (a + b) / 2);
+      this.wallGroup(w).add(m);
+    }
+  }
+
+  /**
+   * Photo-quality still from the real model: daylight through the window,
+   * soft shadows, environment reflections, ceiling + fan light on.
+   * view: { pos:[x,y,z], target:[x,y,z], fov, interior } in three coords (y = height).
+   */
+  renderPhoto({ pos, target, fov = 60, width = 1920, height = 1080, interior = true } = {}) {
+    const r = this.renderer, sc = this.scene;
+    if (!this.envMap) {
+      const pm = new THREE.PMREMGenerator(r);
+      this.envMap = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+      pm.dispose();
+    }
+    const cam = new THREE.PerspectiveCamera(fov, width / height, 1, 4000);
+    if (pos) { cam.position.set(...pos); cam.lookAt(new THREE.Vector3(...target)); }
+    else { cam.position.copy(this.camera.position); cam.quaternion.copy(this.camera.quaternion); if (this.camera.isPerspectiveCamera) cam.fov = this.camera.fov; cam.updateProjectionMatrix(); }
+
+    // --- save
+    const saved = {
+      bg: sc.background, env: sc.environment, envI: sc.environmentIntensity, exp: r.toneMappingExposure,
+      size: r.getSize(new THREE.Vector2()), pr: r.getPixelRatio(), overlay: this.overlay.visible, sel: this.selBox.visible,
+      ceil: this.ceiling.visible, fans: this.fans.visible,
+      walls: this.wallGroups.map((w) => [w.visible, w.scale.y]),
+      hemi: this.hemi.intensity, sun: [this.sun.intensity, this.sun.position.clone(), this.sun.target.position.clone(), this.sun.shadow.radius],
+      fill: this.fill.intensity, mapSize: this.sun.shadow.mapSize.x,
+    };
+    const casters = [];
+    this.structure.traverse((o) => { if (o.isMesh && !o.castShadow && o.material !== materials().glass) { casters.push(o); o.castShadow = true; } });
+
+    // --- photo setup
+    sc.background = new THREE.Color(0xcfe2f1);
+    sc.environment = this.envMap; sc.environmentIntensity = 0.32;
+    r.toneMappingExposure = 1.0;
+    this.overlay.visible = false; this.selBox.visible = false;
+    this.ceiling.visible = interior; this.fans.visible = interior;
+    for (const w of this.wallGroups) { w.scale.y = 1; w.visible = interior ? true : w.visible; }
+    if (!interior && this.wallMode === 'cutaway') this.updateCutaway();
+    this.hemi.intensity = interior ? 0.55 : 0.9;
+    this.sun.intensity = 4.2;
+    this.sun.position.set(20, 230, -260); this.sun.target.position.set(70, 0, 70);
+    this.sun.shadow.radius = 4;
+    if (this.sun.shadow.mapSize.x !== 4096) { this.sun.shadow.mapSize.set(4096, 4096); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
+    this.fill.intensity = interior ? 0.0 : 0.3;
+    const lamps = []; this.fans.traverse((o) => { if (o.isPointLight) { lamps.push([o, o.intensity, o.castShadow]); o.intensity = 1600; o.castShadow = true; o.shadow.mapSize.set(1024, 1024); o.shadow.bias = -0.002; } });
+
+    // reflections of the actual room for mirrors and the TV screen
+    const cubeRT = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType });
+    const cubeCam = new THREE.CubeCamera(1, 1000, cubeRT);
+    cubeCam.position.set(66, 52, 105);
+    const M = materials();
+    const reflective = [M.mirror, M.screen];
+    const savedMat = reflective.map((m) => [m.envMap, m.color.getHex(), m.roughness, m.envMapIntensity]);
+    this.selBox.visible = false;
+    cubeCam.update(r, sc);
+    M.mirror.envMap = cubeRT.texture; M.mirror.color.setHex(0xffffff); M.mirror.roughness = 0.02; M.mirror.envMapIntensity = 1.0;
+    M.screen.envMap = cubeRT.texture; M.screen.envMapIntensity = 0.35;
+
+    r.setPixelRatio(1); r.setSize(width, height, false);
+    r.render(sc, cam);
+    reflective.forEach((m, i) => { [m.envMap, , m.roughness, m.envMapIntensity] = savedMat[i]; m.color.setHex(savedMat[i][1]); m.needsUpdate = true; });
+    cubeRT.dispose();
+    const url = r.domElement.toDataURL('image/png');
+
+    // --- restore
+    for (const o of casters) o.castShadow = false;
+    for (const [l, i, cs] of lamps) { l.intensity = i; l.castShadow = cs; }
+    sc.background = saved.bg; sc.environment = saved.env; sc.environmentIntensity = saved.envI; r.toneMappingExposure = saved.exp;
+    this.overlay.visible = saved.overlay; this.selBox.visible = saved.sel; this.ceiling.visible = saved.ceil; this.fans.visible = saved.fans;
+    this.wallGroups.forEach((w, i) => { w.visible = saved.walls[i][0]; w.scale.y = saved.walls[i][1]; });
+    this.hemi.intensity = saved.hemi; this.fill.intensity = saved.fill;
+    this.sun.intensity = saved.sun[0]; this.sun.position.copy(saved.sun[1]); this.sun.target.position.copy(saved.sun[2]); this.sun.shadow.radius = saved.sun[3];
+    r.setPixelRatio(saved.pr); r.setSize(saved.size.x, saved.size.y, false);
+    this.resize();
+    return url;
   }
 
   wallGroup(id) { return this.wallGroups.find((w) => w.userData.wall === id); }
@@ -239,6 +340,14 @@ export class Scene3D {
     slab.position.set(F.x1 + t + 1.5, 0, adj.to + slabW / 2 - 8);
     grp.add(slab);
     grp.add(box(1, 1.5, slabW * 2 + 6, M.metal, F.x1 + t + 0.7, dh + 4, adj.from + slabW - 2));
+    // a stub of the adjoining room so the doorway doesn't open onto nothing
+    const ax0 = F.x1 + t, ax1 = ax0 + 72, ay0 = 0, ay1 = 120;
+    const afl = new THREE.Mesh(new THREE.PlaneGeometry(ax1 - ax0, ay1 - ay0), new THREE.MeshStandardMaterial({ color: 0xd8cfbf, roughness: 0.6 }));
+    afl.rotation.x = -Math.PI / 2; afl.position.set((ax0 + ax1) / 2, 0.05, (ay0 + ay1) / 2); afl.receiveShadow = true; grp.add(afl);
+    const aw = M.wall.clone(); aw.color = new THREE.Color(0xcdbd9f);
+    grp.add(box(4, g.settings.ceilingHeight, ay1 - ay0, aw, ax1 + 2, g.settings.ceilingHeight / 2, (ay0 + ay1) / 2, false));
+    grp.add(box(ax1 - ax0 + 4, g.settings.ceilingHeight, 4, aw, (ax0 + ax1) / 2, g.settings.ceilingHeight / 2, ay0 - 2, false));
+    grp.add(box(ax1 - ax0 + 4, g.settings.ceilingHeight, 4, aw, (ax0 + ax1) / 2, g.settings.ceilingHeight / 2, ay1 + 2, false));
     this.wallGroup('right').add(grp);
 
     // Bathroom barn door — on the ENTRY side of the X=80 wall
@@ -359,7 +468,9 @@ export class Scene3D {
       const [nx, ny] = g.userData.normal, [cx, cy] = g.userData.center;
       // hide walls whose outside faces the camera
       const facingCam = dirMode ? (-camDir.x * nx + -camDir.z * ny) > 0.05 : ((cam.x - cx) * nx + (cam.z - cy) * ny) > 0;
-      g.visible = !facingCam;
+      // exterior walls facing the camera disappear; bathroom partitions drop to knee height
+      if (g.userData.exterior) { g.visible = !facingCam; g.scale.y = 1; }
+      else { g.visible = true; g.scale.y = facingCam ? 0.25 : 1; }
     }
   }
 

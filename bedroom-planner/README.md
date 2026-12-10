@@ -48,6 +48,7 @@ No `npm install` needed. Three.js is bundled in `vendor/`, so the app has zero d
 | Save multiple arrangements | Layouts tab → name it → Save. Stored in your browser (localStorage) and auto-saved as you work. |
 | Auto-optimize | Layouts tab → **Find best arrangements**. Generates and scores alternatives; click *Switch to this* to try one. |
 | PNG export | **PNG** button exports the current view (high-res floor plan, or the current 3D/iso/walk render). Also in Settings → Files. |
+| Photo-realistic render | **📷 Photo** button renders a 2400×1500 "photo" of the current 3D or Walk view, with ceiling, real mirror reflections, window daylight and soft shadows. It uses the same exact-measurement model, so nothing moves. Samples are in `docs/renders/`. |
 | JSON export/import | Settings → Files. Backs up everything (measurements, current layout, saved layouts). |
 
 **Walls, windows and doorways are locked by default.** To change estimated structural measurements, untick 🔒 in Settings. The confirmed room dimensions and the adjoining doorway can't be edited at all.

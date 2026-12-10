@@ -4,6 +4,7 @@
  *   three.y = height. All in inches.
  */
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
 import { localParts } from '../furniture.js';
 
 /* ---------- procedural textures ---------- */
@@ -49,6 +50,7 @@ export function materials() {
     barn: new THREE.MeshStandardMaterial({ map: grain, color: 0xd9a274, roughness: 0.7 }),
     knob: new THREE.MeshStandardMaterial({ color: 0xc9a45c, metalness: 0.8, roughness: 0.3 }),
     mirror: new THREE.MeshStandardMaterial({ color: 0xcfe0ea, metalness: 0.95, roughness: 0.06 }),
+    throw: new THREE.MeshStandardMaterial({ map: fabric, color: 0xb9a68a, roughness: 1 }),
     glass: new THREE.MeshStandardMaterial({ color: 0xbfdcf0, transparent: true, opacity: 0.35, roughness: 0.05 }),
     bedding: new THREE.MeshStandardMaterial({ map: fabric, color: 0xffffff, roughness: 1 }),
     sheet: new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 1 }),
@@ -80,6 +82,16 @@ export function box(w, h, d, mat, x = 0, y = 0, z = 0, shadows = true) {
   return m;
 }
 
+/** Soft (rounded) box from min/max corners — bedding, pillows. */
+function softMM(x0, x1, y0, y1, z0, z1, mat, radius) {
+  const w = x1 - x0, h = y1 - y0, d = z1 - z0;
+  const r = Math.min(radius, w / 2 - 0.01, h / 2 - 0.01, d / 2 - 0.01);
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 4, r), mat);
+  m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
 /** Box from min/max corners (local item coords). */
 const boxMM = (x0, x1, y0, y1, z0, z1, mat) => box(x1 - x0, y1 - y0, z1 - z0, mat, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
 
@@ -103,10 +115,17 @@ export function buildItemMesh(item) {
       // frame rails
       g.add(boxMM(-hw, hw, 4, 14, -hd + hbT, hd - fbT, M.wood));
       // mattress + bedding
-      g.add(boxMM(-hw + 1.5, hw - 1.5, 14, d.h - 1, -hd + hbT + 0.5, hd - fbT - 1, M.mattress));
-      g.add(boxMM(-hw - 0.5, hw + 0.5, 12, d.h + 0.8, -hd + hbT + 22, hd - fbT - 0.5, M.bedding));
-      g.add(boxMM(-hw + 1, hw - 1, d.h - 1, d.h + 0.4, -hd + hbT + 1, -hd + hbT + 22, M.sheet));
-      for (const s of [-1, 1]) g.add(box(hw - 6, 5, 16, M.pillow, s * (hw / 2), d.h + 2.5, -hd + hbT + 10));
+      g.add(softMM(-hw + 1.5, hw - 1.5, 14, d.h - 1, -hd + hbT + 0.5, hd - fbT - 1, M.mattress, 2));
+      // duvet draped over the sides, folded back below the pillows
+      g.add(softMM(-hw - 1, hw + 1, 11, d.h + 1.2, -hd + hbT + 24, hd - fbT - 0.3, M.bedding, 2.2));
+      g.add(softMM(-hw - 0.8, hw + 0.8, d.h - 0.5, d.h + 2.2, -hd + hbT + 21, -hd + hbT + 29, M.bedding, 1.3));
+      g.add(softMM(-hw + 1, hw - 1, d.h - 1, d.h + 0.4, -hd + hbT + 1, -hd + hbT + 24, M.sheet, 0.3));
+      // throw blanket across the foot
+      g.add(softMM(-hw - 1.3, hw + 1.3, 14, d.h + 1.8, hd - fbT - 22, hd - fbT - 6, M.throw, 1));
+      for (const s of [-1, 1]) {
+        g.add(softMM(s * (hw / 2) - (hw - 7) / 2, s * (hw / 2) + (hw - 7) / 2, d.h + 0.3, d.h + 6.5, -hd + hbT + 2, -hd + hbT + 9, M.pillow, 2.8));
+        g.add(softMM(s * (hw / 2) - (hw - 9) / 2, s * (hw / 2) + (hw - 9) / 2, d.h + 0.3, d.h + 5.5, -hd + hbT + 8, -hd + hbT + 19, M.pillow, 2.5));
+      }
       // headboard: posts + panel
       g.add(boxMM(-hw, -hw + 3.5, 0, d.headboardHeight, -hd, -hd + hbT, M.wood));
       g.add(boxMM(hw - 3.5, hw, 0, d.headboardHeight, -hd, -hd + hbT, M.wood));

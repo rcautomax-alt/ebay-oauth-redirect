@@ -192,6 +192,11 @@ $('btnPng').onclick = () => {
   if (view === 'plan') download(`floor-plan-${stamp()}.png`, exportPlanPNG(geometry, store.state, analysis, { title: `Bedroom floor plan — ${store.state.layoutName}` }));
   else download(`bedroom-3d-${view}-${stamp()}.png`, scene.toPNG());
 };
+$('btnPhoto').onclick = () => {
+  if (view === 'plan') setView('walk');
+  toast('Rendering photo…');
+  setTimeout(() => download(`bedroom-photo-${stamp()}.png`, scene.renderPhoto({ interior: view === 'walk', width: 2400, height: 1500 })), 60);
+};
 $('btnPanel').onclick = () => { $('panel').classList.toggle('collapsed'); setTimeout(() => { plan.resize(); scene.resize(); }, 50); };
 
 const panel = $('panel');
