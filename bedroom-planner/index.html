@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Bedroom Planner — 3D</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/" } }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🛏️ <span>Bedroom Planner</span></div>
+    <nav class="seg" id="viewSeg" aria-label="View">
+      <button data-view="plan" class="on" title="Top-down 2D floor plan">2D Plan</button>
+      <button data-view="orbit" title="3D orbit / pan / zoom">3D</button>
+      <button data-view="iso" title="Isometric 3D">Iso</button>
+      <button data-view="walk" title="Eye-level walkthrough">Walk</button>
+    </nav>
+    <div class="tools">
+      <label class="sel" title="Wall visibility (3D)">Walls
+        <select id="wallMode">
+          <option value="cutaway" selected>Cutaway</option>
+          <option value="full">Full</option>
+          <option value="low">Low</option>
+          <option value="hidden">Hidden</option>
+        </select>
+      </label>
+      <button id="btnUndo" title="Undo (Ctrl/Cmd+Z)">↶</button>
+      <button id="btnRedo" title="Redo (Ctrl/Cmd+Shift+Z)">↷</button>
+      <button id="btnRotL" title="Rotate selected 90° counter-clockwise">⟲</button>
+      <button id="btnRotR" title="Rotate selected 90° clockwise (R)">⟳</button>
+      <button id="btnFit" title="Reset camera / fit plan">⤢</button>
+      <button id="btnPng" title="Export current view as PNG">PNG</button>
+      <button id="btnPanel" class="only-mobile" title="Show/hide panel">☰</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="viewport" id="viewport">
+      <canvas id="plan" class="view-plan"></canvas>
+      <div id="three" class="view-3d" hidden></div>
+      <div class="hud" id="hud"></div>
+      <div class="walk-help" id="walkHelp" hidden>
+        <b>Walkthrough</b> — WASD / arrow keys to move, drag to look. On touch: use the pad.
+      </div>
+      <div class="joystick" id="joystick" hidden>
+        <button data-move="f">▲</button>
+        <button data-move="l">◀</button><button data-move="b">▼</button><button data-move="r">▶</button>
+      </div>
+      <div class="legend" id="legend">
+        <span><i style="background:#2e9e5b"></i>≥30″</span>
+        <span><i style="background:#e0a019"></i>24–30″</span>
+        <span><i style="background:#d93a3a"></i>&lt;24″ / blocked</span>
+      </div>
+    </section>
+
+    <aside class="panel" id="panel">
+      <nav class="tabs" id="tabs">
+        <button data-tab="item" class="on">Item</button>
+        <button data-tab="space">Space</button>
+        <button data-tab="layouts">Layouts</button>
+        <button data-tab="settings">Settings</button>
+      </nav>
+      <div class="tabbody" id="tab-item"></div>
+      <div class="tabbody" id="tab-space" hidden></div>
+      <div class="tabbody" id="tab-layouts" hidden></div>
+      <div class="tabbody" id="tab-settings" hidden></div>
+    </aside>
+  </main>
+  <div class="toast" id="toast" hidden></div>
+  <input type="file" id="fileImport" accept="application/json,.json" hidden />
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
